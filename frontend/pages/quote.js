@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/router';
 import Layout from '../components/Layout';
 import api from '../lib/api';
@@ -6,6 +6,13 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { CheckCircle2, Circle, ShieldCheck, Info, HelpCircle, X, ChevronLeft } from 'lucide-react';
 import ConfirmModal from '../components/ConfirmModal';
 import { normalizePlateInput } from '../lib/plate';
+import {
+    calculateQuoteEstimate,
+    calculateProductPremium,
+    isThirdPartyProduct,
+    DEFAULT_THIRD_PARTY_COVERAGE,
+    formatPremium,
+} from '../lib/premium';
 import { useToast } from '../components/Toast';
 
 const API_BASE = 'http://localhost:61300';
@@ -89,29 +96,32 @@ export default function QuotePage() {
         '车身划痕险': '针对无明显碰撞痕迹的漆面划损提供修复保障。'
     };
 
-    const calculatePrice = (p) => {
-        if (!selectedIds.includes(p.id)) return 0;
-        let price = p.base_price;
-        const productName = p?.name || '';
-        if (productName.includes('三者') || productName.includes('第三者')) {
-            const amount = coverageAmounts[p.id] || '100万';
-            const multiplier = { '100万': 1, '200万': 1.6, '500万': 2.5, '1000万': 4.2 }[amount] || 1;
-            price = p.base_price * multiplier;
-        }
-        return price;
+    // 单行险种价格：未勾选（且非必选兜底）时为 0；计价逻辑统一走 lib/premium
+    const getLinePrice = (p) => {
+        if (!selectedIds.includes(p.id) && !p.is_required) return 0;
+        return calculateProductPremium(p, coverageAmounts);
     };
+
+    // 第三步实时预估：与后端 /calculate-quote 同口径（含三者险倍数、车龄风险系数、交强险固定费用）
+    const estimate = useMemo(() => calculateQuoteEstimate({
+        products,
+        selectedIds,
+        coverageAmounts,
+        yearsOfUse: vehicle.years_of_use,
+    }), [products, selectedIds, coverageAmounts, vehicle.years_of_use]);
 
     useEffect(() => {
         if (step === 3) {
             api.get('/products').then(res => {
-                const productList = Array.isArray(res.data) ? res.data : (res.data?.items || []);
+                const productList = (Array.isArray(res.data) ? res.data : (res.data?.items || []))
+                    // 与后端一致：仅 ONLINE 险种可报价
+                    .filter(p => !p.status || p.status === 'ONLINE');
                 setProducts(productList);
                 setSelectedIds(productList.filter(p => p.is_required).map(p => p.id));
                 const coverage = {};
                 productList.forEach(p => {
-                    const productName = p?.name || '';
-                    if (productName.includes('三者') || productName.includes('第三者') || productName.includes('三者险')) {
-                        coverage[p.id] = '200万';
+                    if (isThirdPartyProduct(p.name)) {
+                        coverage[p.id] = DEFAULT_THIRD_PARTY_COVERAGE;
                     }
                 });
                 setCoverageAmounts(coverage);
@@ -127,7 +137,7 @@ export default function QuotePage() {
                 product_ids: selectedIds,
                 coverage_amounts: coverageAmounts
             });
-            setQuote(res.data.estimated_premium);
+            setQuote(res.data);
             setStep(4);
         } catch (err) {
             console.error(err);
@@ -249,7 +259,13 @@ export default function QuotePage() {
                             <div className="text-right">
                                 <span className="text-xs text-gray-400 font-bold uppercase tracking-wider">当前预估总额</span>
                                 <div className="text-3xl font-black text-blue-600">
-                                    ¥{products.reduce((acc, p) => acc + calculatePrice(p), 0).toLocaleString()}
+                                    ¥{formatPremium(estimate.estimated_premium)}
+                                </div>
+                                <div className="mt-1 space-y-0.5 text-[11px] text-gray-400 font-medium">
+                                    <div>商业险小计 ¥{formatPremium(estimate.premium)}
+                                        {estimate.risk_factor > 1 && <span className="text-orange-500">（含车龄系数 ×{estimate.risk_factor.toFixed(3)}）</span>}
+                                    </div>
+                                    <div>交强险+车船税 ¥{formatPremium(estimate.mandatory_fee)}</div>
                                 </div>
                             </div>
                         </div>
@@ -270,7 +286,7 @@ export default function QuotePage() {
                                         <div className="flex-1">
                                             <div className="flex items-center gap-2">
                                                 <h4 className="font-bold flex items-center gap-2">
-                                                    {(p.name || '').includes('(') ? p.name.replace(/\(.*\)/, `(${coverageAmounts[p.id] || '100万'})`) : p.name}
+                                                    {(p.name || '').includes('(') ? p.name.replace(/\(.*\)/, `(${coverageAmounts[p.id] || DEFAULT_THIRD_PARTY_COVERAGE})`) : p.name}
                                                     {p.is_required && <span className="text-[10px] bg-red-100 text-red-600 px-2 py-0.5 rounded-full uppercase tracking-wider font-black">必选</span>}
                                                 </h4>
                                                 <HelpCircle
@@ -294,7 +310,7 @@ export default function QuotePage() {
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-6">
-                                        {((p.name || '').includes('三者') || (p.name || '').includes('第三者')) && selectedIds.includes(p.id) && (
+                                        {isThirdPartyProduct(p.name) && selectedIds.includes(p.id) && (
                                             <select
                                                 className="bg-white border border-gray-200 rounded-lg px-2 py-1 text-xs font-bold focus:ring-2 focus:ring-blue-500 outline-none"
                                                 value={coverageAmounts[p.id]}
@@ -306,7 +322,7 @@ export default function QuotePage() {
                                                 <option value="1000万">1000万</option>
                                             </select>
                                         )}
-                                        <div className="text-xl font-black text-gray-900">¥{calculatePrice(p) || p.base_price}</div>
+                                        <div className="text-xl font-black text-gray-900">¥{formatPremium(getLinePrice(p) || p.base_price)}</div>
                                     </div>
                                 </div>
                             ))}
@@ -370,15 +386,15 @@ export default function QuotePage() {
                                 <div className="space-y-2">
                                     <div className="flex justify-between items-center text-sm">
                                         <span className="text-blue-900/40">交强险+车船税</span>
-                                        <span className="font-bold">¥1,120.00</span>
+                                        <span className="font-bold">¥{formatPremium(quote?.mandatory_fee)}</span>
                                     </div>
                                     <div className="flex justify-between items-center text-sm">
                                         <span className="text-blue-900/40">商业险合计</span>
-                                        <span className="font-bold font-mono">¥{(quote - 1120).toFixed(2)}</span>
+                                        <span className="font-bold font-mono">¥{formatPremium(quote?.premium)}</span>
                                     </div>
                                     <div className="flex justify-between items-center text-sm pt-2 border-t border-blue-100">
                                         <span className="text-blue-600 font-bold">保费总计</span>
-                                        <span className="font-black text-blue-600">¥{quote}</span>
+                                        <span className="font-black text-blue-600">¥{formatPremium(quote?.estimated_premium)}</span>
                                     </div>
                                 </div>
                             </div>
@@ -393,8 +409,8 @@ export default function QuotePage() {
                             isOpen={isConfirmOpen}
                             onClose={() => setIsConfirmOpen(false)}
                             onConfirm={() => {
-                                const totalPremium = Number(quote) || 0;
-                                const commercialPremium = Math.max(Number((totalPremium - 1120).toFixed(2)), 0);
+                                const totalPremium = Number(quote?.estimated_premium) || 0;
+                                const commercialPremium = Math.max(Number(quote?.premium) || 0, 0);
                                 localStorage.setItem('pendingPolicy', JSON.stringify({
                                     vehicle: {
                                         plate_number: vehicle.plate_number,
@@ -411,11 +427,11 @@ export default function QuotePage() {
                                 }));
                                 router.push({
                                     pathname: '/checkout',
-                                    query: { amount: quote, plate: vehicle.plate_number }
+                                    query: { amount: totalPremium, plate: vehicle.plate_number }
                                 });
                             }}
                             title="投保支付确认"
-                            message={`您即将为 ${vehicle.plate_number} 支付保费 ¥${quote}。点击确定后将前往收银台。`}
+                            message={`您即将为 ${vehicle.plate_number} 支付保费 ¥${formatPremium(quote?.estimated_premium)}。点击确定后将前往收银台。`}
                             type="info"
                         />
                     </motion.div>
@@ -447,7 +463,7 @@ export default function QuotePage() {
                                                 coverageAmounts[products.find(p => (p.name || '').includes('三者'))?.id] || '100万',
                                                 selectedIds.some(id => products.find(p => p.id === id)?.name?.includes('人员')) ? '1万/座' : '不投保',
                                                 selectedIds.some(id => products.find(p => p.id === id)?.name?.includes('划痕')) ? '2000元' : '不投保',
-                                                `¥${quote}`
+                                                `¥${formatPremium(quote?.estimated_premium)}`
                                             ], color: 'blue', primary: true
                                         },
                                         { name: '尊享型', items: ['已投保', '500万', '10万/座', '5000元', '¥5,820.00'], color: 'indigo' }
