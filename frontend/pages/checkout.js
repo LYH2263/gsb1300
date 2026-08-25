@@ -5,6 +5,7 @@ import Layout from '../components/Layout';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShieldCheck, CreditCard, Smartphone, CheckCircle2, Clock, ChevronLeft } from 'lucide-react';
 import { useToast } from '../components/Toast';
+import { MANDATORY_FEE, formatPremium } from '../lib/premium';
 
 const API_BASE = 'http://localhost:61300';
 
@@ -15,7 +16,7 @@ export default function CheckoutPage() {
     const amountText = Array.isArray(amount) ? amount[0] : amount;
     const plateText = Array.isArray(plate) ? plate[0] : plate;
     const totalPremium = Number.parseFloat(String(amountText).replace(/,/g, '')) || 0;
-    const premium = Math.max(Number((totalPremium - 1120).toFixed(2)), 0);
+    const premium = Math.max(Number((totalPremium - MANDATORY_FEE).toFixed(2)), 0);
 
     const [timeLeft, setTimeLeft] = useState(900); // 15 minutes
     const [paymentMethod, setPaymentMethod] = useState('wechat');
@@ -176,11 +177,11 @@ export default function CheckoutPage() {
                             <div className="space-y-4 text-left">
                                 <div className="flex justify-between text-sm">
                                     <span className="text-gray-400">商业险合计</span>
-                                    <span className="font-bold">¥{premium.toFixed(2)}</span>
+                                    <span className="font-bold">¥{formatPremium(premium)}</span>
                                 </div>
                                 <div className="flex justify-between text-sm">
                                     <span className="text-gray-400">交强险+车船税</span>
-                                    <span className="font-bold">¥1,120.00</span>
+                                    <span className="font-bold">¥{formatPremium(MANDATORY_FEE)}</span>
                                 </div>
                                 <div className="border-t border-dashed border-gray-200 pt-4 flex justify-between items-end">
                                     <span className="font-bold">应付金额</span>

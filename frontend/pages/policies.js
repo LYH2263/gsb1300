@@ -7,6 +7,7 @@ import { FileText, Download, AlertCircle, Settings, X, Calendar, Car, ShieldChec
 import { motion, AnimatePresence } from 'framer-motion';
 import ConfirmModal from '../components/ConfirmModal';
 import { useToast } from '../components/Toast';
+import { MANDATORY_FEE, formatPremium } from '../lib/premium';
 
 const API_BASE = 'http://localhost:61300';
 
@@ -213,9 +214,9 @@ export default function PoliciesPage() {
                                     <div className="space-y-4">
                                         <h4 className="text-xs font-black text-gray-400 uppercase tracking-widest">保费合计</h4>
                                         <div className="space-y-2">
-                                            <div className="flex justify-between text-sm"><span>商业险</span><span className="font-bold">¥{(selectedPolicy.total_premium - 1120).toLocaleString()}</span></div>
-                                            <div className="flex justify-between text-sm"><span>交强险+车船税</span><span className="font-bold">¥1,120.00</span></div>
-                                            <div className="flex justify-between text-xl font-black text-blue-600 pt-2 border-t border-gray-100 mt-2"><span>总金额</span><span>¥{selectedPolicy.total_premium.toLocaleString()}</span></div>
+                                            <div className="flex justify-between text-sm"><span>商业险</span><span className="font-bold">¥{formatPremium(selectedPolicy.total_premium - MANDATORY_FEE)}</span></div>
+                                            <div className="flex justify-between text-sm"><span>交强险+车船税</span><span className="font-bold">¥{formatPremium(MANDATORY_FEE)}</span></div>
+                                            <div className="flex justify-between text-xl font-black text-blue-600 pt-2 border-t border-gray-100 mt-2"><span>总金额</span><span>¥{formatPremium(selectedPolicy.total_premium)}</span></div>
                                         </div>
                                     </div>
                                 </div>
