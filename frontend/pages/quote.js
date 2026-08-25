@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { CheckCircle2, Circle, ShieldCheck, Info, HelpCircle, X, ChevronLeft } from 'lucide-react';
 import ConfirmModal from '../components/ConfirmModal';
 import { normalizePlateInput } from '../lib/plate';
+import { MANDATORY_FEE, productLinePrice, calculateEstimatedPremium } from '../lib/premium';
 import { useToast } from '../components/Toast';
 
 const API_BASE = 'http://localhost:61300';
@@ -91,15 +92,11 @@ export default function QuotePage() {
 
     const calculatePrice = (p) => {
         if (!selectedIds.includes(p.id)) return 0;
-        let price = p.base_price;
-        const productName = p?.name || '';
-        if (productName.includes('三者') || productName.includes('第三者')) {
-            const amount = coverageAmounts[p.id] || '100万';
-            const multiplier = { '100万': 1, '200万': 1.6, '500万': 2.5, '1000万': 4.2 }[amount] || 1;
-            price = p.base_price * multiplier;
-        }
-        return price;
+        return productLinePrice(p, coverageAmounts);
     };
+
+    // 第三步右侧实时预估总额，与后端 /calculate-quote 的 estimated_premium 保持一致
+    const estimatedTotal = calculateEstimatedPremium(products, selectedIds, coverageAmounts, vehicle.years_of_use);
 
     useEffect(() => {
         if (step === 3) {
@@ -249,7 +246,7 @@ export default function QuotePage() {
                             <div className="text-right">
                                 <span className="text-xs text-gray-400 font-bold uppercase tracking-wider">当前预估总额</span>
                                 <div className="text-3xl font-black text-blue-600">
-                                    ¥{products.reduce((acc, p) => acc + calculatePrice(p), 0).toLocaleString()}
+                                    ¥{estimatedTotal.toLocaleString()}
                                 </div>
                             </div>
                         </div>
@@ -370,11 +367,11 @@ export default function QuotePage() {
                                 <div className="space-y-2">
                                     <div className="flex justify-between items-center text-sm">
                                         <span className="text-blue-900/40">交强险+车船税</span>
-                                        <span className="font-bold">¥1,120.00</span>
+                                        <span className="font-bold">¥{MANDATORY_FEE.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                                     </div>
                                     <div className="flex justify-between items-center text-sm">
                                         <span className="text-blue-900/40">商业险合计</span>
-                                        <span className="font-bold font-mono">¥{(quote - 1120).toFixed(2)}</span>
+                                        <span className="font-bold font-mono">¥{(quote - MANDATORY_FEE).toFixed(2)}</span>
                                     </div>
                                     <div className="flex justify-between items-center text-sm pt-2 border-t border-blue-100">
                                         <span className="text-blue-600 font-bold">保费总计</span>
@@ -394,7 +391,7 @@ export default function QuotePage() {
                             onClose={() => setIsConfirmOpen(false)}
                             onConfirm={() => {
                                 const totalPremium = Number(quote) || 0;
-                                const commercialPremium = Math.max(Number((totalPremium - 1120).toFixed(2)), 0);
+                                const commercialPremium = Math.max(Number((totalPremium - MANDATORY_FEE).toFixed(2)), 0);
                                 localStorage.setItem('pendingPolicy', JSON.stringify({
                                     vehicle: {
                                         plate_number: vehicle.plate_number,
